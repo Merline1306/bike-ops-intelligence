@@ -114,10 +114,12 @@ def live_ops():
         st.info("Waiting for data…")
         return
 
-    healthy = ((latest.bikes_available >= 1) & (latest.docks_available >= 1)
-               & latest.is_renting & latest.is_returning).mean() * 100
-    n_empty = int((latest.bikes_available == 0).sum())
-    n_full = int((latest.docks_available == 0).sum())
+    latest["in_service"] = (latest["in_service"].fillna(False).astype(bool)
+                            if "in_service" in latest else True)
+    svc = latest[latest.in_service]          # offline stations must not count as empty AND full
+    healthy = ((svc.bikes_available >= 1) & (svc.docks_available >= 1)).mean() * 100 if len(svc) else 0.0
+    n_empty = int((svc.bikes_available == 0).sum())
+    n_full = int((svc.docks_available == 0).sum())
     at_risk = int((prio.risk_prob >= risk_thr).sum()) if ok(prio) else None
     d_bikes = None
     if ok(ts) and len(ts) > 13:
@@ -142,6 +144,8 @@ def live_ops():
             m["risk_prob"], m["risk_type"], m["pred_bikes"], m["priority_score"] = np.nan, None, np.nan, np.nan
 
         def colour(r):
+            if not r.in_service:
+                return [71, 85, 105, 70]
             if map_mode == "Current state":
                 if r.bikes_available == 0:
                     return [239, 68, 68, 230]
@@ -221,6 +225,8 @@ with tab2:
     rb = q_slow("SELECT EXTRACT(HOUR FROM snapshot_ts AT TIME ZONE 'America/New_York')::int AS hour, "
                 "COUNT(*) FILTER (WHERE is_rebalance_event)::int AS events FROM v_station_flow "
                 "WHERE snapshot_ts > now() - interval '7 days' GROUP BY 1 ORDER BY 1")
+    if ok(kp):
+        kp = kp.dropna(subset=["turnover_per_day", "net_flow"])
     a, b = st.columns(2)
     with a:
         if ok(hd):
@@ -358,8 +364,10 @@ with tab4:
             st.plotly_chart(style(fig, 300), use_container_width=True)
     with b:
         if ok(sc):
+            sc["day"] = sc["day"].astype(str)
             fig = px.bar(sc, x="day", y="completeness_pct", labels={"completeness_pct": "% of 288 daily snapshots"})
             fig.update_traces(marker_color="#3b82f6")
+            fig.update_xaxes(type="category")
             fig.update_layout(title="Snapshot completeness by day (first/last day are partial)")
             st.plotly_chart(style(fig, 300), use_container_width=True)
     st.markdown("#### Largest recent gaps")
@@ -374,6 +382,8 @@ with tab5:
     kp5 = q_slow("SELECT * FROM v_station_kpis")
     hd5 = q_slow("SELECT * FROM v_hourly_demand")
     wi5 = q_slow("SELECT * FROM v_weather_impact")
+    if ok(kp5):
+        kp5 = kp5.dropna(subset=["empty_pct", "net_flow"])
     items = []
     if ok(kp5):
         t3 = kp5.nlargest(3, "empty_pct")

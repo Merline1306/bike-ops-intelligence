@@ -42,7 +42,7 @@ def main():
     bundle = joblib.load(io.BytesIO(bytes(reg["artifact"].iloc[0])))
 
     where = "snapshot_ts > (SELECT MAX(snapshot_ts) FROM fact_snapshots) - INTERVAL '3 hours'"
-    snaps = read_df(f"SELECT snapshot_ts, station_id, bikes_available, docks_available FROM fact_snapshots WHERE {where}")
+    snaps = read_df(f"SELECT snapshot_ts, station_id, bikes_available, docks_available FROM fact_snapshots WHERE is_renting AND is_returning AND bikes_available + docks_available > 0 AND {where}")
     weather = read_df(f"SELECT snapshot_ts, temperature_c, precipitation_mm, wind_speed_kmh FROM fact_weather WHERE {where}")
     caps = read_df("SELECT station_id, capacity FROM dim_station").set_index("station_id")["capacity"]
     if snaps.empty:

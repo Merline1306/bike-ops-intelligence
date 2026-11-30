@@ -102,7 +102,8 @@ def train_from_frames(snaps, weather, caps, min_snapshots=576, max_train_rows=80
 def load_training_data(days):
     from analytics.db import read_df
     snaps = read_df("""SELECT snapshot_ts, station_id, bikes_available, docks_available
-                       FROM fact_snapshots WHERE snapshot_ts > now() - make_interval(days => %s)""", (days,))
+                       FROM fact_snapshots WHERE snapshot_ts > now() - make_interval(days => %s)
+                       AND is_renting AND is_returning AND bikes_available + docks_available > 0""", (days,))
     weather = read_df("""SELECT snapshot_ts, temperature_c, precipitation_mm, wind_speed_kmh
                          FROM fact_weather WHERE snapshot_ts > now() - make_interval(days => %s)""", (days,))
     caps = read_df("SELECT station_id, capacity FROM dim_station").set_index("station_id")["capacity"]

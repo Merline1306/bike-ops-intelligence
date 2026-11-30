@@ -9,7 +9,9 @@ SELECT s.station_id, d.name, d.lat, d.lon, d.capacity,
        s.is_renting, s.is_returning, s.last_reported,
        ROUND(EXTRACT(EPOCH FROM (s.snapshot_ts - s.last_reported)) / 60)::int AS report_age_min,
        CASE WHEN COALESCE(d.capacity, 0) > 0
-            THEN s.bikes_available::float / d.capacity END AS occupancy
+            THEN s.bikes_available::float / d.capacity END AS occupancy,
+       COALESCE(s.is_renting AND s.is_returning AND (s.bikes_available + s.docks_available) > 0, false)
+            AS in_service
 FROM fact_snapshots s
 JOIN dim_station d USING (station_id)
 WHERE s.snapshot_ts = (SELECT MAX(snapshot_ts) FROM fact_snapshots);
@@ -23,6 +25,7 @@ WITH d AS (
            bikes_available - LAG(bikes_available) OVER w AS delta,
            snapshot_ts - LAG(snapshot_ts) OVER w        AS gap
     FROM fact_snapshots
+    WHERE is_renting AND is_returning AND bikes_available + docks_available > 0   -- in-service only
     WINDOW w AS (PARTITION BY station_id ORDER BY snapshot_ts)
 )
 SELECT snapshot_ts, station_id, bikes_available, delta,
@@ -37,8 +40,8 @@ CREATE OR REPLACE VIEW v_system_timeseries AS
 SELECT s.snapshot_ts,
        SUM(s.bikes_available)::int                  AS total_bikes,
        COUNT(*)::int                                AS stations,
-       COUNT(*) FILTER (WHERE s.bikes_available = 0)::int AS stations_empty,
-       COUNT(*) FILTER (WHERE s.docks_available = 0)::int AS stations_full,
+       COUNT(*) FILTER (WHERE s.bikes_available = 0 AND s.docks_available > 0 AND s.is_renting)::int AS stations_empty,
+       COUNT(*) FILTER (WHERE s.docks_available = 0 AND s.bikes_available > 0 AND s.is_returning)::int AS stations_full,
        w.temperature_c, w.precipitation_mm
 FROM fact_snapshots s
 LEFT JOIN fact_weather w USING (snapshot_ts)
@@ -65,8 +68,10 @@ FROM loc GROUP BY isodow, hr;
 CREATE OR REPLACE VIEW v_station_kpis AS
 WITH snap AS (
     SELECT station_id,
-           AVG((bikes_available = 0)::int)::float AS empty_pct,
-           AVG((docks_available = 0)::int)::float AS full_pct,
+           AVG(CASE WHEN is_renting AND is_returning AND bikes_available + docks_available > 0
+                    THEN (bikes_available = 0)::int END)::float AS empty_pct,
+           AVG(CASE WHEN is_renting AND is_returning AND bikes_available + docks_available > 0
+                    THEN (docks_available = 0)::int END)::float AS full_pct,
            AVG(bikes_available)::float            AS avg_bikes,
            STDDEV(bikes_available)::float         AS bike_volatility,
            COUNT(*)::int                          AS n_snapshots

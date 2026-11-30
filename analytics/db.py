@@ -36,7 +36,11 @@ def read_df(sql, params=None):
     df = pd.DataFrame(rows, columns=cols)
     for c in df.columns:
         if df[c].dtype == object and len(df):
-            first = df[c].dropna().iloc[0] if df[c].notna().any() else None
+            nn = df[c].dropna()
+            if nn.empty:  # all-NULL column: treat as numeric NaN, not text
+                df[c] = pd.to_numeric(df[c], errors="coerce")
+                continue
+            first = nn.iloc[0]
             if isinstance(first, Decimal):
                 df[c] = pd.to_numeric(df[c], errors="coerce")
             elif isinstance(first, datetime):
