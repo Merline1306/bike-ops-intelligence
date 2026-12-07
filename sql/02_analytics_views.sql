@@ -7,7 +7,8 @@ CREATE OR REPLACE VIEW v_latest_snapshot AS
 SELECT s.station_id, d.name, d.lat, d.lon, d.capacity,
        s.snapshot_ts, s.bikes_available, s.ebikes_available, s.docks_available,
        s.is_renting, s.is_returning, s.last_reported,
-       ROUND(EXTRACT(EPOCH FROM (s.snapshot_ts - s.last_reported)) / 60)::int AS report_age_min,
+       CASE WHEN s.last_reported > TIMESTAMPTZ '2020-01-01'
+            THEN ROUND(EXTRACT(EPOCH FROM (s.snapshot_ts - s.last_reported)) / 60)::int END AS report_age_min,
        CASE WHEN COALESCE(d.capacity, 0) > 0
             THEN s.bikes_available::float / d.capacity END AS occupancy,
        COALESCE(s.is_renting AND s.is_returning AND (s.bikes_available + s.docks_available) > 0, false)
@@ -74,7 +75,8 @@ WITH snap AS (
                     THEN (docks_available = 0)::int END)::float AS full_pct,
            AVG(bikes_available)::float            AS avg_bikes,
            STDDEV(bikes_available)::float         AS bike_volatility,
-           COUNT(*)::int                          AS n_snapshots
+           COUNT(*)::int                          AS n_snapshots,
+           COUNT(*) FILTER (WHERE is_renting AND is_returning AND bikes_available + docks_available > 0)::int AS n_in_service
     FROM fact_snapshots
     WHERE snapshot_ts > now() - INTERVAL '7 days'
     GROUP BY station_id
@@ -93,7 +95,8 @@ SELECT d.station_id, d.name, d.lat, d.lon, d.capacity,
        flow.departures, flow.arrivals,
        (flow.arrivals - flow.departures)                           AS net_flow,
        ((flow.departures + flow.arrivals) / NULLIF(flow.n_intervals, 0) * 288)::float AS turnover_per_day,
-       flow.rebalance_events
+       flow.rebalance_events,
+       snap.n_in_service
 FROM dim_station d
 JOIN snap USING (station_id)
 LEFT JOIN flow USING (station_id);
@@ -136,7 +139,7 @@ WITH w AS (
 ), x AS (
     SELECT l.station_id, l.name, l.lat, l.lon, l.bikes_available, l.docks_available, l.report_age_min,
            CASE
-             WHEN l.report_age_min > 30 THEN 'STALE_FEED'
+             WHEN l.report_age_min IS NULL OR l.report_age_min > 30 THEN 'STALE_FEED'
              WHEN NOT l.is_renting OR NOT l.is_returning THEN 'DISABLED'
              WHEN w.n >= 60 AND w.mx = w.mn
                   AND EXTRACT(HOUR FROM (now() AT TIME ZONE 'America/New_York')) BETWEEN 7 AND 22

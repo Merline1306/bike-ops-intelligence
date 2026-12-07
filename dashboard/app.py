@@ -396,10 +396,16 @@ with tab5:
                       f"{s['name']} loses a net {abs(s.net_flow):,.0f} bikes per week through organic demand alone.",
                       "Treat it as a permanent source: pair it with a nearby chronic sink for a fixed rebalancing route."))
     if ok(hd5):
-        wk = hd5[hd5.isodow <= 5].groupby("hr").avg_departures_5min.mean()
-        items.append(("Weekday demand peak",
-                      f"Demand peaks at {wk.idxmax():02d}:00 NYC time (~{wk.max() * 12:,.0f} bikes taken per hour).",
-                      f"Complete rebalancing before {max(wk.idxmax() - 2, 0):02d}:00 so stations are stocked for the peak."))
+        wk = hd5[hd5.isodow <= 5].groupby("hr").avg_departures_5min.mean().dropna()
+        label = "Weekday demand peak"
+    if wk.empty:  # no weekday data yet, so use whatever days we have
+            wk = hd5.groupby("hr").avg_departures_5min.mean().dropna()
+            label = "Demand peak (all days so far)"
+    if not wk.empty:
+            peak = int(wk.idxmax())
+            items.append((label,
+                          f"Demand peaks at {peak:02d}:00 NYC time (~{wk.max() * 12:,.0f} bikes taken per hour).",
+                          f"Complete rebalancing before {max(peak - 2, 0):02d}:00 so stations are stocked for the peak."))
     if ok(wi5):
         agg = wi5.assign(wt=wi5.demand_index * wi5.n_intervals).groupby("rain_band")[["wt", "n_intervals"]].sum()
         r = agg.wt / agg.n_intervals

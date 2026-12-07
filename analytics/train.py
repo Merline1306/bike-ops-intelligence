@@ -54,7 +54,8 @@ def _clf_metrics(p, y, current_flag):
 def train_from_frames(snaps, weather, caps, min_snapshots=576, max_train_rows=800_000):
     g = F.make_grid(snaps, weather, caps)
     ts_all = g.index.get_level_values(1)
-    uniq = ts_all.unique().sort_values()
+    # count only timestamps that really have data (a long outage must not count as history)
+    uniq = pd.DatetimeIndex(pd.to_datetime(snaps["snapshot_ts"], utc=True).unique()).sort_values()
     if len(uniq) < min_snapshots:
         raise InsufficientData(f"{len(uniq)} snapshots collected, need >= {min_snapshots} "
                                f"(~{min_snapshots * 5 / 60 / 24:.1f} days). Keep the pipeline running.")
