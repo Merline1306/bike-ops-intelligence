@@ -176,7 +176,7 @@ def live_ops():
     with right:
         st.markdown("#### Rebalancing work orders")
         if ok(prio):
-            t = prio[prio.risk_prob >= risk_thr].head(top_n).copy()
+            t = prio[(prio.risk_prob >= risk_thr) & (prio.units_to_move >= 3)].head(top_n).copy()
             if t.empty:
                 st.success("No stations above the risk threshold.")
             else:
@@ -227,6 +227,8 @@ with tab2:
                 "WHERE snapshot_ts > now() - interval '7 days' GROUP BY 1 ORDER BY 1")
     if ok(kp):
         kp = kp.dropna(subset=["turnover_per_day", "net_flow"])
+        if "n_in_service" in kp:
+            kp = kp[kp.n_in_service >= 200]   # ~17h in service; avoids tiny-sample artefacts
     a, b = st.columns(2)
     with a:
         if ok(hd):
@@ -273,7 +275,7 @@ with tab2:
     if ok(rb):
         fig = px.bar(rb, x="hour", y="events", labels={"events": "Detected rebalancing events", "hour": "Hour (NYC)"})
         fig.update_traces(marker_color="#f59e0b")
-        fig.update_layout(title="When does the operator rebalance? (|change| ≥ 8 bikes in 5 min)")
+        fig.update_layout(title="Large bike surges (≥ 8 bikes in 5 min): truck moves plus commuter bursts at big hubs")
         st.plotly_chart(style(fig, 280), use_container_width=True)
 
 # ---------- TAB 3: MODEL ----------
@@ -384,6 +386,8 @@ with tab5:
     wi5 = q_slow("SELECT * FROM v_weather_impact")
     if ok(kp5):
         kp5 = kp5.dropna(subset=["empty_pct", "net_flow"])
+        if "n_in_service" in kp5:
+            kp5 = kp5[kp5.n_in_service >= 200]
     items = []
     if ok(kp5):
         t3 = kp5.nlargest(3, "empty_pct")
@@ -393,27 +397,27 @@ with tab5:
                       "Raise baseline dock stock or schedule a dedicated morning refill for these stations."))
         s = kp5.nsmallest(1, "net_flow").iloc[0]
         items.append(("Structural bike drain",
-                      f"{s['name']} loses a net {abs(s.net_flow):,.0f} bikes per week through organic demand alone.",
+                      f"{s['name']} loses a net {abs(s.net_flow):,.0f} bikes over the data collected so far (rebalancing events excluded).",
                       "Treat it as a permanent source: pair it with a nearby chronic sink for a fixed rebalancing route."))
     if ok(hd5):
         wk = hd5[hd5.isodow <= 5].groupby("hr").avg_departures_5min.mean().dropna()
-        label = "Weekday demand peak"
-    if wk.empty:  # no weekday data yet, so use whatever days we have
-            wk = hd5.groupby("hr").avg_departures_5min.mean().dropna()
-            label = "Demand peak (all days so far)"
-    if not wk.empty:
+        if len(wk) >= 20:          # need (nearly) a full weekday before naming a peak
             peak = int(wk.idxmax())
-            items.append((label,
+            items.append(("Weekday demand peak",
                           f"Demand peaks at {peak:02d}:00 NYC time (~{wk.max() * 12:,.0f} bikes taken per hour).",
                           f"Complete rebalancing before {max(peak - 2, 0):02d}:00 so stations are stocked for the peak."))
     if ok(wi5):
         agg = wi5.assign(wt=wi5.demand_index * wi5.n_intervals).groupby("rain_band")[["wt", "n_intervals"]].sum()
-        r = agg.wt / agg.n_intervals
-        if "1 Dry" in r and len(r) > 1:
-            wet = r.drop("1 Dry")
-            items.append(("Rain effect", f"Demand runs {abs(wet.mean() / r['1 Dry'] - 1) * 100:.0f}% "
-                          f"{'lower' if wet.mean() < r['1 Dry'] else 'higher'} in rain than in dry conditions "
-                          f"for the same hour.", "Cut rebalancing capacity on forecast-rain days and redeploy trucks."))
+        if "1 Dry" in agg.index and len(agg) > 1:
+            wet = agg.drop("1 Dry")
+            n_wet = int(wet.n_intervals.sum())
+            if n_wet >= 144:       # at least ~12 hours of rain before claiming an effect
+                dry_idx = agg.wt["1 Dry"] / agg.n_intervals["1 Dry"]
+                chg = (wet.wt.sum() / n_wet) / dry_idx - 1
+                items.append(("Rain effect",
+                              f"Demand runs {abs(chg) * 100:.0f}% {'lower' if chg < 0 else 'higher'} in rain than in dry "
+                              f"conditions for the same hour ({n_wet} rainy 5-minute intervals observed).",
+                              "Cut rebalancing capacity on forecast-rain days and redeploy trucks."))
     if not items:
         st.info("Insights appear once enough data has been collected.")
     for title, finding, rec in items:

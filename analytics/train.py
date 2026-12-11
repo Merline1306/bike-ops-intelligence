@@ -125,6 +125,8 @@ def save_bundle(bundle, n_train, n_test):
                          psycopg2.Binary(buf.getvalue())))
             cur.execute("""DELETE FROM model_registry WHERE version NOT IN
                            (SELECT version FROM model_registry ORDER BY created_at DESC LIMIT 10)""")
+            # retention: the live scorecard only needs recent predictions
+            cur.execute("DELETE FROM fact_predictions WHERE predicted_at < now() - INTERVAL '4 days'")
     finally:
         conn.close()
 
