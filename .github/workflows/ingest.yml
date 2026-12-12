@@ -29,3 +29,9 @@ jobs:
         run: python analytics/predict.py
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: Refresh dashboard aggregates (hourly)
+        if: always()
+        continue-on-error: true
+        run: python analytics/refresh_aggregates.py
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}

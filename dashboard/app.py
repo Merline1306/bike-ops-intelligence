@@ -97,9 +97,9 @@ with st.sidebar:
     risk_thr = st.slider("Flag stations at risk above", 0.1, 0.9, 0.4, 0.05)
     top_n = st.slider("Rebalancing list length", 5, 30, 12)
 
-tab1, tab2, tab3, tab4, tab5 = st.tabs(
-    ["🛰️ Live Ops Center", "📈 Demand Intelligence", "🧠 Forecast & Model",
-     "🩺 Network Health", "💡 Insights"])
+PAGES = ["🛰️ Live Ops Center", "📈 Demand Intelligence", "🧠 Forecast & Model",
+         "🩺 Network Health", "💡 Insights"]
+page = st.radio("View", PAGES, horizontal=True, label_visibility="collapsed")
 
 
 # ---------- TAB 1: LIVE OPS ----------
@@ -212,19 +212,17 @@ def live_ops():
             st.success("No anomalies detected.")
 
 
-with tab1:
+if page == PAGES[0]:
     live_ops()
 
 # ---------- TAB 2: DEMAND ----------
-with tab2:
+if page == PAGES[1]:
     st.caption("Demand is inferred from changes in bikes between consecutive live snapshots "
                "(net-flow estimate; truck rebalancing events are filtered out).")
-    hd = q_slow("SELECT * FROM v_hourly_demand")
-    kp = q_slow("SELECT * FROM v_station_kpis")
-    wi = q_slow("SELECT * FROM v_weather_impact")
-    rb = q_slow("SELECT EXTRACT(HOUR FROM snapshot_ts AT TIME ZONE 'America/New_York')::int AS hour, "
-                "COUNT(*) FILTER (WHERE is_rebalance_event)::int AS events FROM v_station_flow "
-                "WHERE snapshot_ts > now() - interval '7 days' GROUP BY 1 ORDER BY 1")
+    hd = q_slow("SELECT * FROM mv_hourly_demand")
+    kp = q_slow("SELECT * FROM mv_station_kpis")
+    wi = q_slow("SELECT * FROM mv_weather_impact")
+    rb = q_slow("SELECT hour, events FROM mv_surges_hourly ORDER BY hour")
     if ok(kp):
         kp = kp.dropna(subset=["turnover_per_day", "net_flow"])
         if "n_in_service" in kp:
@@ -279,7 +277,7 @@ with tab2:
         st.plotly_chart(style(fig, 280), use_container_width=True)
 
 # ---------- TAB 3: MODEL ----------
-with tab3:
+if page == PAGES[2]:
     reg = q_slow("SELECT version, created_at, n_train, n_test, metrics FROM model_registry ORDER BY created_at DESC LIMIT 5")
     if not ok(reg):
         st.info("No model trained yet. It needs roughly 2 days of collected data (python analytics/train.py).")
@@ -340,7 +338,7 @@ with tab3:
         st.info("The live scorecard fills in once predictions are 30+ minutes old.")
 
 # ---------- TAB 4: HEALTH ----------
-with tab4:
+if page == PAGES[3]:
     st.caption("Data-engineering view: is the pipeline delivering complete, fresh data?")
     ih = q_slow("SELECT * FROM v_ingestion_health WHERE hour > now() - interval '48 hours' ORDER BY hour")
     sc = q_slow("SELECT * FROM v_snapshot_completeness ORDER BY day")
@@ -379,11 +377,11 @@ with tab4:
         st.success("No gaps over 10 minutes.")
 
 # ---------- TAB 5: INSIGHTS ----------
-with tab5:
+if page == PAGES[4]:
     st.caption("Generated live from the data: findings plus the operational recommendation each one supports.")
-    kp5 = q_slow("SELECT * FROM v_station_kpis")
-    hd5 = q_slow("SELECT * FROM v_hourly_demand")
-    wi5 = q_slow("SELECT * FROM v_weather_impact")
+    kp5 = q_slow("SELECT * FROM mv_station_kpis")
+    hd5 = q_slow("SELECT * FROM mv_hourly_demand")
+    wi5 = q_slow("SELECT * FROM mv_weather_impact")
     if ok(kp5):
         kp5 = kp5.dropna(subset=["empty_pct", "net_flow"])
         if "n_in_service" in kp5:

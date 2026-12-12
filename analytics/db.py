@@ -21,7 +21,7 @@ def _url():
 
 def get_conn():
     import psycopg2
-    return psycopg2.connect(_url())
+    return psycopg2.connect(_url(), connect_timeout=15)
 
 
 def read_df(sql, params=None):
