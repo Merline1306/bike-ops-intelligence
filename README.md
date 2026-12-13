@@ -63,7 +63,6 @@ These come from the Insights and Demand pages (7-day window, stations with enoug
 - **Weather:** the system computes a weather-adjusted demand index, but there were too few rainy hours
   to establish a rain effect, so I make no claim about it.
 
-![Forecast and model page](docs/forecast.png)
 
 ## Architecture
 
@@ -118,7 +117,6 @@ brings the station toward half capacity. Work orders that move fewer than 3 bike
 **7. Dashboard (Streamlit).** Five pages: Live Ops Center (risk map, KPIs, work orders, anomalies), Demand Intelligence,
 Forecast & Model, Network Health and Insights. Each page runs only its own queries.
 
-![Demand page](docs/demand.png)
 
 ## Engineering challenges and fixes
 - **Offline stations were counted as both empty and full.** Stations reporting 0 bikes and 0 docks inflated the KPIs,
