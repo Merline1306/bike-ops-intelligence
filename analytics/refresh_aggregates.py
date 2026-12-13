@@ -1,4 +1,4 @@
-"""Refresh the precomputed dashboard tables at most once per hour.
+"""Refresh the precomputed dashboard tables and apply data retention, at most once per hour.
 Runs after every ingestion but exits immediately unless the data is older than ~55 minutes.
     python analytics/refresh_aggregates.py [--force]"""
 import os
@@ -22,9 +22,15 @@ def main(force=False):
                 return
             for v in VIEWS:
                 cur.execute(f"REFRESH MATERIALIZED VIEW {v}")
+            # retention keeps the free 500 MB database from filling up
+            cur.execute("DELETE FROM fact_predictions WHERE predicted_at < now() - INTERVAL '2 days'")
+            n_pred = cur.rowcount
+            cur.execute("DELETE FROM fact_snapshots WHERE snapshot_ts < now() - INTERVAL '9 days'")
+            n_snap = cur.rowcount
             cur.execute("""INSERT INTO agg_meta (id, refreshed_at) VALUES (1, now())
                            ON CONFLICT (id) DO UPDATE SET refreshed_at = now()""")
             print("Refreshed:", ", ".join(VIEWS))
+            print(f"Retention: removed {n_pred} old predictions, {n_snap} old snapshots")
     finally:
         conn.close()
 
