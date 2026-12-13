@@ -191,4 +191,4 @@ GitHub Actions, Streamlit, Plotly, pydeck.
 - Map tiles: © OpenStreetMap contributors © CARTO.
 
 ## Author
-**Merline** · GitHub: [Merline1306](https://github.com/Merline1306) · LinkedIn: [add your profile link]
+**Merline Princy J ** · GitHub: [Merline1306](https://github.com/Merline1306)
